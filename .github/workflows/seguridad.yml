@@ -1,0 +1,27 @@
+# Control automatico en cada Pull Request: si hay SQL concatenado o el PHP
+# no compila, el PR queda en rojo y la rama protegida no acepta el merge.
+name: seguridad
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+jobs:
+  sintaxis-php:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+      - name: php -l en todos los archivos
+        run: find app -name '*.php' -print0 | xargs -0 -n1 php -l
+
+  analisis-seguridad:
+    runs-on: ubuntu-latest
+    container: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - name: Semgrep (reglas propias + reglas PHP de la comunidad)
+        run: semgrep scan --config reglas_semgrep/ --config p/php --error --metrics=off app

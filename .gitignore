@@ -1,0 +1,8 @@
+# Nunca al repositorio: secretos, respaldos ni volcados de datos
+.env
+*.env
+*.key
+*.pem
+*.sql.gz
+*.dump
+datos/*.csv
