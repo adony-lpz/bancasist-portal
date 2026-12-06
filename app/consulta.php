@@ -1,39 +1,55 @@
 <?php
 /*
  * BancAsist Honduras S.A. - Portal de consultas de clientes
- * consulta.php  ->  VERSION VULNERABLE (reconstruccion del hallazgo, Incidente D)
+ * consulta.php  ->  VERSION REFACTORIZADA (contramedida del Incidente D)
  *
- * Esta es la forma en que el caso describe el codigo encontrado: las variables
- * del formulario se CONCATENAN directamente dentro de la sentencia SQL.
- * Solo existe para reproducir la inyeccion en el laboratorio. NO USAR EN PRODUCCION.
- *
- * Fallas que contiene (cada una se corrige en app_segura/):
- *   [1] Concatenacion directa de $_GET en el SQL  -> Inyeccion SQL (CWE-89)
- *   [2] Credenciales escritas en el codigo fuente  (CWE-798)
- *   [3] Errores de la base mostrados al usuario    (CWE-209)
- *   [4] Salida sin codificar                       -> XSS reflejado (CWE-79)
+ * Correcciones respecto de app_vulnerable/consulta.php:
+ *   [1] Sentencia preparada con PDO (lib/CuentaRepositorio.php)  -> elimina CWE-89
+ *   [2] Credenciales en variables de entorno (lib/conexion.php)  -> elimina CWE-798
+ *   [3] Errores registrados en el log, mensaje generico al usuario -> CWE-209
+ *   [4] Salida codificada con htmlspecialchars                     -> CWE-79
+ *   [+] Validacion de formato por lista blanca (defensa en profundidad)
  */
-ini_set('display_errors', '1');                                        // [3]
+declare(strict_types=1);
 
-$db = new PDO('pgsql:host=127.0.0.1;dbname=bancasist',
-              'app_web', 'Lab_App_2026!');                             // [2]
-$db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
+require __DIR__ . '/lib/conexion.php';
+require __DIR__ . '/lib/CuentaRepositorio.php';
 
-$cuenta = $_GET['cuenta'];
-$dni    = $_GET['dni'];
+ini_set('display_errors', '0');                                              // [3]
+header('Content-Type: text/html; charset=utf-8');
+header("Content-Security-Policy: default-src 'self'");
+header('X-Content-Type-Options: nosniff');
 
-// [1] La entrada del usuario pasa a formar parte del codigo SQL
-$sql = "SELECT c.numero_cuenta, c.tipo, c.saldo, cl.nombre_completo
-          FROM core.cuentas c
-          JOIN core.clientes cl ON cl.cliente_id = c.cliente_id
-         WHERE c.numero_cuenta = '" . $cuenta . "' AND cl.dni = '" . $dni . "'";
-
-$resultado = $db->query($sql);
-
-echo "<h2>BancAsist - Resultado de la consulta</h2>";
-echo "<table border='1'><tr><th>Cuenta</th><th>Tipo</th><th>Saldo (L)</th><th>Titular</th></tr>";
-foreach ($resultado as $fila) {                                         // [4]
-    echo "<tr><td>{$fila['numero_cuenta']}</td><td>{$fila['tipo']}</td>"
-       . "<td>{$fila['saldo']}</td><td>{$fila['nombre_completo']}</td></tr>";
+function e(mixed $valor): string                                             // [4]
+{
+    return htmlspecialchars((string) $valor, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
 }
-echo "</table>";
+
+$cuenta = trim((string) ($_GET['cuenta'] ?? ''));
+$dni    = trim((string) ($_GET['dni'] ?? ''));
+
+// [+] Lista blanca: cuenta de 12 digitos y DNI con formato 0000-0000-00000
+if (!preg_match('/^\d{12}$/D', $cuenta) || !preg_match('/^\d{4}-\d{4}-\d{5}$/D', $dni)) {
+    http_response_code(400);
+    exit('Datos de consulta no validos.');
+}
+
+try {
+    $filas = buscarCuenta(conexion(), $cuenta, $dni);                       // [1]
+} catch (PDOException $ex) {
+    error_log('[consulta.php] ' . $ex->getMessage());                        // [3]
+    http_response_code(500);
+    exit('No fue posible procesar la consulta. Intente mas tarde.');
+}
+
+echo '<h2>BancAsist - Resultado de la consulta</h2>';
+if (!$filas) {
+    echo '<p>No se encontro una cuenta con esos datos.</p>';
+    exit;
+}
+echo "<table border='1'><tr><th>Cuenta</th><th>Tipo</th><th>Saldo (L)</th><th>Titular</th></tr>";
+foreach ($filas as $fila) {
+    echo '<tr><td>' . e($fila['numero_cuenta']) . '</td><td>' . e($fila['tipo']) . '</td>'
+       . '<td>' . e(number_format((float) $fila['saldo'], 2)) . '</td><td>' . e($fila['nombre_completo']) . '</td></tr>';
+}
+echo '</table>';

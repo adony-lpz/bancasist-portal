@@ -1,0 +1,45 @@
+# Reglas locales de Semgrep (funcionan sin internet) - Incidente D
+# Uso:  semgrep --config reglas_semgrep/bancasist-sqli.yml app_vulnerable app_segura
+rules:
+  - id: php-sqli-entrada-concatenada
+    mode: taint
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Dato de entrada del usuario ($_GET/$_POST/$_REQUEST/$_COOKIE) llega a una
+      sentencia SQL sin parametrizar. Usar PDO::prepare con marcadores (:param).
+    metadata:
+      cwe: "CWE-89: Improper Neutralization of Special Elements used in an SQL Command"
+      owasp: "A03:2021 - Injection"
+    pattern-sources:
+      - pattern-either:
+          - pattern: $_GET
+          - pattern: $_POST
+          - pattern: $_REQUEST
+          - pattern: $_COOKIE
+    pattern-sinks:
+      - pattern-either:
+          - pattern: $DB->query(...)
+          - pattern: $DB->exec(...)
+          - pattern: pg_query(...)
+          - pattern: pg_query($C, ...)
+          - pattern: mysqli_query($C, ...)
+    pattern-sanitizers:
+      - pattern: intval(...)
+      - pattern: (int) $X
+
+  - id: php-credencial-en-codigo
+    languages: [php]
+    severity: WARNING
+    message: Credencial de base de datos escrita en el codigo fuente (CWE-798). Usar variables de entorno.
+    metadata:
+      cwe: "CWE-798: Use of Hard-coded Credentials"
+    pattern: new PDO($DSN, $USER, "...", ...)
+
+  - id: php-errores-visibles
+    languages: [php]
+    severity: WARNING
+    message: display_errors activo; los mensajes de la BD ayudan al atacante (CWE-209).
+    metadata:
+      cwe: "CWE-209: Generation of Error Message Containing Sensitive Information"
+    pattern: ini_set('display_errors', '1')

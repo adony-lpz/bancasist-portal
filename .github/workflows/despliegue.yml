@@ -1,0 +1,26 @@
+# Reemplaza la subida manual por FTP. Solo despliega lo que ya esta en main
+# (aprobado por PR y con los controles en verde). El entorno "produccion"
+# se configura en Settings > Environments con aprobacion obligatoria.
+# Secretos requeridos: DEPLOY_HOST, DEPLOY_USER, DEPLOY_KEY (llave SSH privada).
+name: despliegue
+on:
+  push:
+    branches: [main]
+
+jobs:
+  desplegar:
+    runs-on: ubuntu-latest
+    environment: produccion
+    steps:
+      - name: Actualizar el servidor desde main (git pull por SSH, sin FTP)
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_KEY }}
+          script: |
+            set -e
+            cd /var/www/bancasist
+            git fetch origin main
+            git reset --hard origin/main
+            echo "Desplegado commit $(git rev-parse --short HEAD) el $(date -Is)" >> /var/log/bancasist-despliegues.log
